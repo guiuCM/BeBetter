@@ -45,3 +45,7 @@ Notes
 - Passwords are hashed with bcrypt.
 - Sessions are in-memory tokens (for demo). For production use JWT or a persistent session store.
 - This is a minimal POC. For production consider Postgres (Supabase) and proper auth flows.
+
+
+
+It's still in development!
