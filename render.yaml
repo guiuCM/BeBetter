@@ -3,7 +3,7 @@ services:
     name: be-better
     runtime: node
     plan: free
-    buildCommand: npm ci
+    buildCommand: npm ci && npm rebuild better-sqlite3
     startCommand: npm start
     healthCheckPath: /health
     envVars:
