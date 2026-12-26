@@ -183,7 +183,8 @@ main > .card {
 }
 
 #login input[type="text"],
-#login input[type="password"] {
+#login input[type="password"],
+#login input[type="email"] {
     width: 100%;
     padding: 10px 12px;
     margin-bottom: 14px;
@@ -220,6 +221,29 @@ button[type="button"] {
 
 button:active { transform: translateY(1px); }
 
+/* Feedback and form improvements */
+.app-message {
+    position: fixed;
+    top: 18px;
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 100;
+    max-width: calc(100% - 32px);
+    padding: 10px 16px;
+    border-radius: 8px;
+    color: white;
+    background: #0a8f62;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.16);
+}
+.app-message.error { background: #c83d4d; }
+
+.buy-btn:disabled,
+.add-task-btn:disabled,
+.add-btn:disabled {
+    opacity: 0.65;
+    cursor: not-allowed;
+}
+
 /* Footer visual improvements */
 footer {
     margin-top: auto; /* pushes footer to the bottom when possible */
@@ -236,6 +260,9 @@ footer {
     h1 { font-size: 1.8em; }
     main > .card { padding: 20px; }
     body { padding: 8px; }
+    .top-nav { flex-wrap: wrap; }
+    .task-pool { right: 12px; left: 12px; top: 72px; width: auto; }
+    .tasks-header-row { align-items: flex-start; flex-direction: column; }
 }
 
 footer {

@@ -1,51 +1,60 @@
-Be Better - Local backend (SQLite)
+# Be Better
 
-This small demo backend provides user registration/login and stores xp/coins locally using SQLite. It's intended for local development and testing.
+Be Better is a mobile-friendly self-improvement app with accounts, daily tasks, XP, levels, coins, and a reward shop.
 
-Quick start
+## Local development
 
-1. Install dependencies
+Requirements: Node.js 18 or newer.
 
 ```bash
-# from project root
 npm install
-```
-
-2. Run migrations (creates data.sqlite)
-
-```bash
 npm run migrate
-```
-
-3. Start server
-
-```bash
 npm start
-# server runs on http://localhost:3000
 ```
 
-API endpoints (demo)
+Open `http://localhost:3000`.
 
-- POST /register
-  - body: { username, email?, password }
-  - returns: { ok: true, id }
-- POST /login
-  - body: { username, password }
-  - returns: { ok: true, token }
-- GET /user
-  - requires Authorization: Bearer <token>
-  - returns user object with xp and coins
-- POST /user/modify
-  - requires Authorization: Bearer <token>
-  - body: { xpDelta, coinsDelta }
-  - increments counters and returns updated user
+To open it from a phone on the same Wi-Fi network:
 
-Notes
+1. Start the server on the computer.
+2. Find the computer's local IP address, for example `192.168.1.20`.
+3. Open `http://192.168.1.20:3000` on the phone.
+
+## Free internet hosting
+
+The repository includes `render.yaml` for a Render free web service.
+
+1. Push this repository to GitHub.
+2. Sign in to Render with GitHub.
+3. Choose **New > Blueprint** and select this repository.
+4. Render will create a service named `be-better` using the free plan.
+5. Open the HTTPS URL provided by Render, for example `https://be-better-xxxx.onrender.com`.
+
+No payment method is required for the free service. Render's free tier may sleep after inactivity and may change its quotas or policy. Check the provider's current free-tier details before relying on it.
+
+The `/health` endpoint can be used for uptime monitoring.
+
+## Persistence and capacity
+
+The app currently uses SQLite and browser local storage. A free Render instance may have no durable disk and can lose SQLite data when restarted or redeployed. This is suitable for a small demo with 10–20 users if data loss is acceptable, but it is not suitable for reliable permanent accounts.
+
+For persistent production storage, add a managed free PostgreSQL database and migrate the backend to it. Do not rely on SQLite in a hosted service if you need accounts and progress to survive restarts.
+
+## Account data
 
 - Passwords are hashed with bcrypt.
-- Sessions are in-memory tokens (for demo). For production use JWT or a persistent session store.
-- This is a minimal POC. For production consider Postgres (Supabase) and proper auth flows.
-
-
+- Tokens are stored in memory and expire naturally when the server restarts.
+- SQLite data is stored in `data.sqlite` locally.
+- `data.sqlite` and environment secrets are excluded from Git.
 
 It's still in development!
+
+## API overview
+
+- `POST /register` — create an account
+- `POST /login` — obtain a session token
+- `POST /logout` — revoke the current token
+- `GET /state` — fetch user, task, and inventory state
+- `POST /user/task` — complete or undo a task
+- `POST /user/purchase` — buy a shop item
+- `GET /health` — service health check
