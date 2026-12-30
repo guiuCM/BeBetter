@@ -10,8 +10,10 @@ const { runMigrations, dbFile } = require('./db');
 runMigrations();
 
 const db = new Database(dbFile);
+db.pragma('foreign_keys = ON');
 const app = express();
 const sessions = new Map();
+const SESSION_TTL_MS = 24 * 60 * 60 * 1000;
 
 const TASK_REWARDS = {
   'task-training': { xp: 20, coins: 10 },
@@ -40,6 +42,10 @@ function auth(req, res, next) {
   const token = header.startsWith('Bearer ') ? header.slice(7).trim() : '';
   const session = token ? sessions.get(token) : null;
   if (!session) return res.status(401).json({ error: 'invalid or expired token' });
+  if (Date.now() - session.createdAt > SESSION_TTL_MS) {
+    sessions.delete(token);
+    return res.status(401).json({ error: 'invalid or expired token' });
+  }
   req.userId = session.userId;
   req.token = token;
   next();
@@ -211,26 +217,6 @@ app.post('/user/purchase', auth, (req, res) => {
   } catch (error) {
     console.error(error);
     res.status(500).json({ error: 'could not complete purchase' });
-  }
-});
-
-app.post('/user/modify', auth, (req, res) => {
-  const xpDelta = Number(req.body?.xpDelta ?? 0);
-  const coinsDelta = Number(req.body?.coinsDelta ?? 0);
-  if (!Number.isInteger(xpDelta) || !Number.isInteger(coinsDelta) ||
-      xpDelta < 0 || xpDelta > 10000 || coinsDelta < -100000 || coinsDelta > 10000) {
-    return res.status(400).json({ error: 'invalid XP or coin delta' });
-  }
-
-  try {
-    db.prepare('UPDATE users SET xp = MAX(0, xp + ?) WHERE id = ?').run(xpDelta, req.userId);
-    db.prepare('UPDATE users SET coins = MAX(0, coins + ?) WHERE id = ?').run(coinsDelta, req.userId);
-    const row = db.prepare('SELECT xp FROM users WHERE id = ?').get(req.userId);
-    db.prepare('UPDATE users SET level = ? WHERE id = ?').run(levelForXp(row.xp), req.userId);
-    res.json({ ok: true, user: getUserState(req.userId).user });
-  } catch (error) {
-    console.error(error);
-    res.status(500).json({ error: 'could not update user' });
   }
 });
 

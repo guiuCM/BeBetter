@@ -220,6 +220,15 @@
       bindTask(element);
     });
 
+    Object.entries(state.tasks).forEach(([id, completed]) => {
+      if (document.querySelector(`[data-task-id="${id}"]`) || !availableTasks[id]) return;
+      const taskElement = document.createElement('li');
+      taskElement.dataset.taskId = id;
+      taskElement.innerHTML = `<label><input type="checkbox"> ${availableTasks[id].title}</label>`;
+      placeTask(taskElement, Boolean(completed));
+      bindTask(taskElement);
+    });
+
     const pool = document.querySelector('#task-pool');
     const poolList = document.querySelector('#pool-list');
 
