@@ -3,14 +3,12 @@ const bcrypt = require('bcrypt');
 const cors = require('cors');
 const helmet = require('helmet');
 const { v4: uuidv4 } = require('uuid');
-const Database = require('better-sqlite3');
 const path = require('path');
-const { runMigrations, dbFile } = require('./db');
+const { runMigrations } = require('./db');
+const { Store } = require('./store');
 
-runMigrations();
+const store = new Store();
 
-const db = new Database(dbFile);
-db.pragma('foreign_keys = ON');
 const app = express();
 const sessions = new Map();
 const SESSION_TTL_MS = 24 * 60 * 60 * 1000;
@@ -59,55 +57,20 @@ function isValidUsername(username) {
   return typeof username === 'string' && /^[a-zA-Z0-9_-]{3,24}$/.test(username.trim());
 }
 
-function getUserState(userId) {
-  const user = db.prepare(
-    'SELECT id, username, email, xp, coins, level, created_at FROM users WHERE id = ?'
-  ).get(userId);
-  if (!user) return null;
-
-  const tasks = {};
-  for (const row of db.prepare(
-    'SELECT task_id, completed FROM user_tasks WHERE user_id = ?'
-  ).all(userId)) {
-    tasks[row.task_id] = Boolean(row.completed);
-  }
-
-  const itemsOwned = {};
-  for (const row of db.prepare(
-    'SELECT item_id, quantity FROM user_items WHERE user_id = ?'
-  ).all(userId)) {
-    itemsOwned[row.item_id] = row.quantity;
-  }
-
-  return { user, tasks, itemsOwned };
-}
-
 app.post('/register', async (req, res) => {
   const username = typeof req.body?.username === 'string' ? req.body.username.trim() : '';
   const email = typeof req.body?.email === 'string' ? req.body.email.trim() : '';
   const password = req.body?.password;
 
-  if (!isValidUsername(username)) {
-    return res.status(400).json({ error: 'username must be 3-24 characters and contain only letters, numbers, underscores, or hyphens' });
-  }
-  if (typeof password !== 'string' || password.length < 6 || password.length > 72) {
-    return res.status(400).json({ error: 'password must be 6-72 characters' });
-  }
-  if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-    return res.status(400).json({ error: 'invalid email address' });
-  }
+  if (!isValidUsername(username)) return res.status(400).json({ error: 'username must be 3-24 characters and contain only letters, numbers, underscores, or hyphens' });
+  if (typeof password !== 'string' || password.length < 6 || password.length > 72) return res.status(400).json({ error: 'password must be 6-72 characters' });
+  if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return res.status(400).json({ error: 'invalid email address' });
 
   try {
-    const exists = db.prepare('SELECT id FROM users WHERE username = ? OR (? <> \'\' AND email = ?)').get(username, email, email);
-    if (exists) return res.status(409).json({ error: 'username or email already registered' });
-
+    if (await store.usernameOrEmailExists(username, email)) return res.status(409).json({ error: 'username or email already registered' });
     const passwordHash = await bcrypt.hash(password, 10);
     const id = uuidv4();
-    const createdAt = new Date().toISOString();
-    db.prepare(
-      'INSERT INTO users (id, username, email, password_hash, xp, coins, level, created_at) VALUES (?, ?, ?, ?, 0, 50, 1, ?)'
-    ).run(id, username, email || null, passwordHash, createdAt);
-
+    await store.createUser({ id, username, email, passwordHash, createdAt: new Date().toISOString() });
     res.status(201).json({ ok: true, id });
   } catch (error) {
     console.error(error);
@@ -118,17 +81,12 @@ app.post('/register', async (req, res) => {
 app.post('/login', async (req, res) => {
   const username = typeof req.body?.username === 'string' ? req.body.username.trim() : '';
   const password = req.body?.password;
-  if (!username || typeof password !== 'string') {
-    return res.status(400).json({ error: 'username and password required' });
-  }
+  if (!username || typeof password !== 'string') return res.status(400).json({ error: 'username and password required' });
 
   try {
-    const row = db.prepare('SELECT id, password_hash FROM users WHERE username = ?').get(username);
+    const row = await store.findLoginUser(username);
     if (!row) return res.status(401).json({ error: 'invalid credentials' });
-
-    const valid = await bcrypt.compare(password, row.password_hash);
-    if (!valid) return res.status(401).json({ error: 'invalid credentials' });
-
+    if (!await bcrypt.compare(password, row.password_hash)) return res.status(401).json({ error: 'invalid credentials' });
     const token = uuidv4();
     sessions.set(token, { userId: row.id, createdAt: Date.now() });
     res.json({ ok: true, token });
@@ -143,77 +101,41 @@ app.post('/logout', auth, (req, res) => {
   res.json({ ok: true });
 });
 
-app.get('/user', auth, (req, res) => {
-  const state = getUserState(req.userId);
+app.get('/user', auth, async (req, res) => {
+  const state = await store.getState(req.userId);
   if (!state) return res.status(404).json({ error: 'user not found' });
   res.json({ user: state.user });
 });
 
-app.get('/state', auth, (req, res) => {
-  const state = getUserState(req.userId);
+app.get('/state', auth, async (req, res) => {
+  const state = await store.getState(req.userId);
   if (!state) return res.status(404).json({ error: 'user not found' });
   res.json(state);
 });
 
-app.post('/user/task', auth, (req, res) => {
+app.post('/user/task', auth, async (req, res) => {
   const taskId = req.body?.taskId;
   const completed = req.body?.completed === true;
   if (!TASK_REWARDS[taskId]) return res.status(400).json({ error: 'unknown task' });
 
-  const reward = TASK_REWARDS[taskId];
-  const now = new Date().toISOString();
-  const existing = db.prepare(
-    'SELECT completed FROM user_tasks WHERE user_id = ? AND task_id = ?'
-  ).get(req.userId, taskId);
-  const wasCompleted = Boolean(existing?.completed);
-  if (existing && wasCompleted === completed) {
-    return res.json({ ok: true, ...getUserState(req.userId) });
-  }
-
   try {
-    const update = db.transaction(() => {
-      db.prepare(`INSERT INTO user_tasks (user_id, task_id, completed, updated_at)
-        VALUES (?, ?, ?, ?) ON CONFLICT(user_id, task_id)
-        DO UPDATE SET completed = excluded.completed, updated_at = excluded.updated_at`).run(
-          req.userId, taskId, completed ? 1 : 0, now
-      );
-
-      let sign = 0;
-      if (!existing) sign = completed ? 1 : 0;
-      else sign = completed ? 1 : -1;
-      db.prepare('UPDATE users SET xp = MAX(0, xp + ?) WHERE id = ?').run(sign * reward.xp, req.userId);
-      db.prepare('UPDATE users SET coins = MAX(0, coins + ?) WHERE id = ?').run(sign * reward.coins, req.userId);
-
-      const values = db.prepare('SELECT xp FROM users WHERE id = ?').get(req.userId);
-      db.prepare('UPDATE users SET level = ? WHERE id = ?').run(levelForXp(values.xp), req.userId);
-    });
-    update();
-    res.json({ ok: true, ...getUserState(req.userId) });
+    await store.setTask(req.userId, taskId, completed, TASK_REWARDS[taskId]);
+    res.json({ ok: true, ...(await store.getState(req.userId)) });
   } catch (error) {
     console.error(error);
     res.status(500).json({ error: 'could not update task' });
   }
 });
 
-app.post('/user/purchase', auth, (req, res) => {
+app.post('/user/purchase', auth, async (req, res) => {
   const itemId = req.body?.itemId;
   const price = SHOP_ITEMS[itemId];
   if (!price) return res.status(400).json({ error: 'unknown shop item' });
 
   try {
-    const purchase = db.transaction(() => {
-      const user = db.prepare('SELECT coins FROM users WHERE id = ?').get(req.userId);
-      if (!user || user.coins < price) return false;
-
-      db.prepare('UPDATE users SET coins = coins - ? WHERE id = ?').run(price, req.userId);
-      db.prepare(`INSERT INTO user_items (user_id, item_id, quantity)
-        VALUES (?, ?, 1) ON CONFLICT(user_id, item_id)
-        DO UPDATE SET quantity = quantity + 1`).run(req.userId, itemId);
-      return true;
-    });
-
-    if (!purchase()) return res.status(409).json({ error: 'not enough coins' });
-    res.json({ ok: true, ...getUserState(req.userId) });
+    const purchased = await store.purchase(req.userId, itemId, price);
+    if (!purchased) return res.status(409).json({ error: 'not enough coins' });
+    res.json({ ok: true, ...(await store.getState(req.userId)) });
   } catch (error) {
     console.error(error);
     res.status(500).json({ error: 'could not complete purchase' });
@@ -231,5 +153,13 @@ app.get('/', (req, res) => res.redirect('/index.html'));
 
 app.use((req, res) => res.status(404).json({ error: 'not found' }));
 
-const PORT = process.env.PORT || 3000;
-app.listen(PORT, () => console.log(`Be Better server listening on http://localhost:${PORT}`));
+async function start() {
+  await runMigrations();
+  const PORT = process.env.PORT || 3000;
+  app.listen(PORT, () => console.log(`Be Better server listening on http://localhost:${PORT}`));
+}
+
+start().catch(error => {
+  console.error('Failed to start server:', error);
+  process.exit(1);
+});

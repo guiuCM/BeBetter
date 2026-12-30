@@ -40,6 +40,31 @@ The app currently uses SQLite and browser local storage. A free Render instance 
 
 For persistent production storage, add a managed free PostgreSQL database and migrate the backend to it. Do not rely on SQLite in a hosted service if you need accounts and progress to survive restarts.
 
+## Persistent database setup
+
+The app supports both SQLite and managed PostgreSQL.
+
+- Without `DATABASE_URL`, it uses local `data.sqlite`.
+- With `DATABASE_URL`, it automatically creates PostgreSQL tables and stores users, tasks, and purchases in PostgreSQL.
+
+To use a free managed PostgreSQL provider:
+
+1. Create a project at Neon or Supabase.
+2. Copy the PostgreSQL connection string.
+3. In Render, open **be-better → Environment**.
+4. Add `DATABASE_URL` with the connection string.
+5. Redeploy the web service.
+
+Example key:
+
+```text
+DATABASE_URL=postgresql://USER:PASSWORD@HOST/DATABASE?sslmode=require
+```
+
+For providers that do not require custom SSL handling, set `PGSSL=disable`. For Neon and Supabase, leave `PGSSL` unset.
+
+Free database quotas and inactivity rules vary by provider and can change. PostgreSQL is the recommended option for accounts that must survive Render restarts and redeployments.
+
 ## Account data
 
 - Passwords are hashed with bcrypt.

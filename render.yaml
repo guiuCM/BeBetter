@@ -11,3 +11,5 @@ services:
         value: production
       - key: NODE_VERSION
         value: 20.19.5
+      - key: DATABASE_URL
+        sync: false
